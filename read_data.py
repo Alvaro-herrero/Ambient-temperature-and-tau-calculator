@@ -78,12 +78,23 @@ def read_runs(path):
         tau = -1 / m
         T_eq = -b / m
 
+        # Vary the intercept at fixed fitted tau to bound equilibrium temperature.
+        equilibrium_limits = [t + tau * derivative + offset * error
+                              for t, derivative, error in zip(T, dT_dt, temperature_errors[1:-1])
+                              for offset in (-1, 1)]
+        T_eq_min, T_eq_max = min(equilibrium_limits), max(equilibrium_limits)
+        delta_teq = (T_eq_max - T_eq_min) / 2
+
         results[name] = {
             "x": T,
             "y": dT_dt,
             "temperature_error": temperature_errors[1:-1],
             "tau": tau,
             "T_eq": T_eq,
+            "T_eq_min": T_eq_min,
+            "T_eq_max": T_eq_max,
+            "T_eq_mean": T_eq_min + delta_teq,
+            "delta_teq": delta_teq,
             "slope": m,
             "intercept": b,
             "excluded_anchor_bars": sum(t - error <= T_eq <= t + error
@@ -118,43 +129,42 @@ def plot_file(path, runs, results):
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
 
-    plotted_results = {
-        name: result for name, result in results.items()
-        if not (path.name.casefold() == "one.csv" and name == "Temperature Run 1")
-    }
-    rows = (len(plotted_results) + 1) // 2
+    rows = (len(results) + 1) // 2
     figure, axes = plt.subplots(
         rows, 2, figsize=(14, 3.6 * rows), squeeze=False, layout="constrained"
     )
     try:
-        figure.suptitle(f"{path.name}: temperature derivative vs. temperature", fontsize=16)
-        for axis, (name, result) in zip(axes.flat, plotted_results.items()):
+        figure.suptitle(f"{path.name}: derivada de la temperatura frente a la temperatura", fontsize=16)
+        for axis, (name, result) in zip(axes.flat, results.items()):
             x, y = result["x"], result["y"]
             axis.errorbar(x, y, xerr=result["temperature_error"], fmt="o",
                           color="#2266bb", markersize=2, elinewidth=0.6,
-                          capsize=1.5, alpha=0.5, label="Measurements +/- temperature error")
+                          capsize=1.5, alpha=0.5, label="Mediciones ± error de temperatura")
             errors, T_eq = result["temperature_error"], result["T_eq"]
             fit_x = [min(T_eq, min(t - error for t, error in zip(x, errors))),
                      max(T_eq, max(t + error for t, error in zip(x, errors)))]
             fit_y = [result["slope"] * value + result["intercept"] for value in fit_x]
-            axis.plot(fit_x, fit_y, color="#cc4422", linewidth=1.2, label="Linear fit")
+            axis.plot(fit_x, fit_y, color="#cc4422", linewidth=1.2, label="Ajuste lineal")
             if "m_min" in result:
-                for key, color in (("m_min", "#339955"), ("m_max", "#8855bb")):
+                for key, color, label in (("m_min", "#339955", "Pendiente mínima"),
+                                          ("m_max", "#8855bb", "Pendiente máxima")):
                     axis.axline((T_eq, 0), result[key + "_point"], color=color,
-                                linestyle="--", linewidth=1, label=f"{key} = {result[key]:.4g}")
+                                linestyle="--", linewidth=1, label=f"{label} = {result[key]:.4g}")
             axis.scatter([T_eq], [0], color="black", marker="x", s=30,
-                         label="Equilibrium (T_eq, 0)", zorder=4)
+                         label="Equilibrio (T_eq, 0)", zorder=4)
             axis.set(
-                title=name,
-                xlabel="Temperature (°C)",
-                ylabel="Temperature derivative (\N{DEGREE SIGN}C/s)",
+                title=name.replace("Temperature Run", "Serie de temperatura", 1),
+                xlabel="Temperatura (°C)",
+                ylabel="Derivada de la temperatura (\N{DEGREE SIGN}C/s)",
             )
+            axis.yaxis.set_major_locator(MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
             axis.grid(alpha=0.25)
             axis.legend(fontsize=8)
             axis.spines[["top", "right"]].set_visible(False)
 
-        for axis in list(axes.flat)[len(plotted_results):]:
+        for axis in list(axes.flat)[len(results):]:
             axis.set_visible(False)
 
         output = path.with_suffix(".png")
@@ -199,6 +209,9 @@ def main(argv=None):
                 print(f"  Slope = {result['slope']:.6f}")
                 print(f"  Tau = {result['tau']:.4f} s")
                 print(f"  T_eq = {result['T_eq']:.4f} °C")
+                print(f"  T_eq_min = {result['T_eq_min']:.4f}; T_eq_max = {result['T_eq_max']:.4f} °C")
+                print(f"  T_eq_alt = {result['T_eq_mean']:.4f} +/- {result['delta_teq']:.4f} °C "
+                      "(midpoint and half-range, fixed fitted tau)")
                 if result["excluded_anchor_bars"]:
                     print(f"  Bars reaching T_eq excluded from bounds: {result['excluded_anchor_bars']}")
                 if "m_min" in result:

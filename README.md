@@ -25,7 +25,8 @@ python -m venv .venv
 
 El programa busca todos los CSV de `data/`, muestra las filas procesadas y el
 intercepto, la pendiente, `tau` y `T_eq` del ajuste principal de cada serie, además
-de las pendientes extremas por el punto fijo, los tau derivados y `Tau_alt`.
+de las pendientes extremas por el punto fijo, los tau derivados, `Tau_alt`,
+`T_eq_min`, `T_eq_max` y `T_eq_alt ± delta_teq`.
 Guarda un PNG junto a cada CSV con el
 mismo nombre: `data/medidas.csv` produce `data/medidas.png`. Si ese PNG ya existe,
 lo sobrescribe. Cada ejecución vuelve a leer los archivos disponibles; no vigila
@@ -108,6 +109,29 @@ usa una **estimación de `T_eq` obtenida del ajuste**, no una medición independ
 conocida exactamente. Este método varía la temperatura dentro de sus barras y
 mantiene fijos `dT/dt` y `T_eq`; no exige que las rectas extremas atraviesen todas
 las barras simultáneamente.
+
+## Límites de la temperatura de equilibrio a tau fijo
+
+Para variar `T_eq` se mantiene fijo el **tau del ajuste principal** y se permite
+variar el intercepto. Las rectas usadas para los límites de tau comparten
+`(T_eq, 0)` y por tanto no pueden dar temperaturas de equilibrio diferentes.
+Con tau fijo, cada extremo de cada barra de temperatura da:
+
+```text
+T_eq_i± = T[i] ± delta_T[i] + tau_fit * dT_dt[i]
+T_eq_min = min(T_eq_i±)
+T_eq_max = max(T_eq_i±)
+T_eq_alt = (T_eq_max + T_eq_min) / 2
+delta_teq = (T_eq_max - T_eq_min) / 2
+```
+
+El programa imprime `T_eq_alt ± delta_teq` junto al `T_eq` del ajuste principal.
+Se incluyen todas las mediciones interiores: una temperatura negativa en Celsius
+puede ser válida y no se descarta solo por su signo. Este intervalo geométrico
+incluye la dispersión de los datos además de sus barras de error; mantiene fijos
+tau y las derivadas. Los intervalos de tau y `T_eq` son cálculos separados, cada
+uno condicionado al valor ajustado del otro parámetro, no un intervalo conjunto
+de confianza.
 
 ## Archivos locales y Git
 
