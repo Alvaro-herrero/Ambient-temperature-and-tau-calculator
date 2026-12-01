@@ -1,7 +1,7 @@
 ﻿# Análisis de temperaturas desde CSV
 
-Procesa tus mediciones localmente y genera gráficas de temperatura frente a su
-derivada, con un ajuste lineal para cada serie. El proyecto se distribuye sin
+Procesa tus mediciones localmente y genera gráficas de la derivada frente a la
+temperatura, con barras de error y un ajuste lineal para cada serie. El proyecto se distribuye sin
 datos ni gráficas precalculadas: tú añades tus archivos en tu ordenador.
 
 ## Instalación
@@ -15,15 +15,18 @@ python -m venv .venv
 
 ## Uso
 
-1. Copia tus tres CSV (o cualquier cantidad) dentro de `data/`.
+1. Coloca los CSV dentro de `data/`. Los archivos de trabajo actuales son
+   `one.csv` y `two.csv`; también puedes procesar cualquier otra cantidad.
 2. Ejecuta desde la carpeta del proyecto:
 
    ```powershell
    .\.venv\Scripts\python.exe read_data.py
    ```
 
-El programa busca todos los CSV de `data/`, muestra las filas procesadas y la
-pendiente y el intercepto de cada serie. Guarda un PNG junto a cada CSV con el
+El programa busca todos los CSV de `data/`, muestra las filas procesadas y el
+intercepto, la pendiente, `tau` y `T_eq` del ajuste principal de cada serie, además
+de las pendientes extremas por el punto fijo, los tau derivados y `Tau_alt`.
+Guarda un PNG junto a cada CSV con el
 mismo nombre: `data/medidas.csv` produce `data/medidas.png`. Si ese PNG ya existe,
 lo sobrescribe. Cada ejecución vuelve a leer los archivos disponibles; no vigila
 la carpeta en segundo plano ni busca en subcarpetas.
@@ -39,20 +42,72 @@ controlados, informa del problema y continúa con los demás.
 
 ## Formato de los datos
 
-La primera fila contiene los nombres de las columnas. La primera columna es el
-tiempo en segundos; cada columna restante es una serie de temperaturas en grados
-Celsius. Los nombres de las columnas son libres. Se admiten archivos UTF-8 con
-o sin BOM y una fila opcional de unidades con `s` en la primera columna.
+La primera fila contiene los nombres de las columnas. La columna `Time` contiene
+el tiempo en segundos; las columnas cuyo nombre empieza por `Temperature Run`
+contienen las temperaturas en grados Celsius. Se admiten archivos UTF-8 con o
+sin BOM. Las filas de datos deben contener números, sin una fila de unidades.
 
 Usa tiempos numéricos con un intervalo constante y distinto de cero, comas como
-separador y punto decimal. Una celda de temperatura vacía termina esa serie:
-los valores posteriores de esa columna no se procesan. Cada serie necesita al
-menos seis muestras y derivadas que no sean todas iguales para obtener un ajuste
-lineal válido. Evita tiempos vacíos y valores no finitos.
+separador y punto decimal. Las filas con tiempo o temperatura vacíos se omiten
+para esa serie. Cada serie necesita al menos cuatro muestras y al menos dos
+temperaturas interiores distintas para obtener un ajuste lineal. Evita valores
+no finitos.
 
-La derivada se calcula mediante una diferencia central de cinco puntos. Los dos
-primeros y los dos últimos puntos quedan fuera del ajuste. La recta ajustada es
-`temperatura = pendiente * derivada + intercepto`.
+La derivada se calcula con las mediciones inmediatamente anterior y posterior:
+`dT_dt[i] = (T[i+1] - T[i-1]) / (t[i+1] - t[i-1])`. El primer y el último
+punto quedan fuera del ajuste. Se mantiene `fit = linregress(T, dT_dt)` como
+ajuste principal: `dT/dt = m*T + b`, con `tau = -1/m` y `T_eq = -b/m`.
+
+## Incertidumbre de la temperatura
+
+Se adopta una incertidumbre de **±1 unidad de la última cifra registrada** en
+cada temperatura. Si el dato tiene `d` decimales, `delta_T = 10**(-d) °C`.
+Los datos actuales tienen dos decimales, por lo que su incertidumbre es
+**±0.01 °C**: por ejemplo, `67.23 °C` se expresa como `(67.23 ± 0.01) °C`.
+Con un decimal, la incertidumbre sería ±0.1 °C.
+
+El programa obtiene la incertidumbre del texto original de cada medición,
+conservando los ceros finales, y anuncia este criterio en consola. Las gráficas
+muestran barras de error horizontales `±delta_T`, el ajuste principal, el punto
+`(T_eq, 0)` y las rectas extremas.
+
+## Propagación a tau con un punto fijo
+
+El punto fijo es `(T_eq, 0)`, usando el `T_eq` del ajuste principal. Para cada
+medición se consideran las rectas que pasan por ese punto y por cualquier punto
+de su barra horizontal de temperatura. Cuando la barra no alcanza `T_eq`, los
+extremos se encuentran en sus extremos:
+
+```text
+m_i± = dT_dt[i] / (T[i] ± delta_T[i] - T_eq)
+```
+
+Se aceptan únicamente **pendientes finitas y negativas**, que producen valores
+de **tau finitos y positivos**. Las pendientes cero o positivas se descartan
+del cálculo de los límites. También se excluyen las barras que toquen o crucen
+`T_eq`, porque no permiten definir una pendiente extrema finita; su cantidad
+se anuncia en consola. `m_min` y `m_max` se obtienen entre las barras restantes.
+Todas las mediciones se conservan en el ajuste principal y en las gráficas.
+
+```text
+tau_from_m_min = -1 / m_min
+tau_from_m_max = -1 / m_max
+Tau_alt = (tau_from_m_min + tau_from_m_max) / 2
+```
+
+Esos dos valores son los límites inferior y superior de tau para las barras
+aceptadas. Se imprime `Tau_alt ± delta_tau`, con
+`delta_tau = (tau_from_m_max - tau_from_m_min) / 2`, como punto medio y
+semianchura del intervalo.
+
+Si no quedan candidatos válidos, el programa indica que `Tau_alt` no está
+disponible y conserva los valores del ajuste principal, sin inventar límites.
+
+Los valores de `tau` y `T_eq` del ajuste principal se conservan. El punto fijo
+usa una **estimación de `T_eq` obtenida del ajuste**, no una medición independiente
+conocida exactamente. Este método varía la temperatura dentro de sus barras y
+mantiene fijos `dT/dt` y `T_eq`; no exige que las rectas extremas atraviesen todas
+las barras simultáneamente.
 
 ## Archivos locales y Git
 
